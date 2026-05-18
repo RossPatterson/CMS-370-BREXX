@@ -103,6 +103,10 @@ interpreter ' xrange_'||suffix     ; fail_count=fail_count+rc
 interpreter ' x2b_'||suffix        ; fail_count=fail_count+rc
 interpreter ' x2c_'||suffix        ; fail_count=fail_count+rc
 interpreter ' x2d_'||suffix        ; fail_count=fail_count+rc
+
+/* Run MFC's Rexx Clauses Per Second benchmark, just for the record. */
+interpreter ' rexxcps'||suffix
+
 say 'failed' fail_count 'tests'
 if system='CMS' then 'CP SPOOL CONS STOP CLOSE'
 exit fail_count

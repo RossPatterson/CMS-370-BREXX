@@ -3,7 +3,7 @@
 /* Robert O'Hara, Redmond, Washington, June 2010.                                                 */
 /**************************************************************************************************/
 address COMMAND
-SAY ""; SAY "Beginning smoke test..."
+SAY ""; SAY "Beginning REXXTEST smoke test..."
 fail_count=0
  
 /* ---------------------------------------------------------------------------------------------- */
@@ -178,7 +178,7 @@ IF XRange("01"x, "0F"x) = "0102030405060708090A0B0C0D0E0F"x THEN
    SAY "XRange     verified."; ELSE CALL test_failed "XRange"
  
 Finish:
-SAY ""; SAY "Smoke test is complete."
+SAY ""; SAY "... REXXTEST smoke test done"
 EXIT fail_count
 
 test_failed:

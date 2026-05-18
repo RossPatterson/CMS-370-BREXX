@@ -7,11 +7,11 @@ fail_count=0
 signal on syntax
 
 /* Simplest IF has a "Then" operator to compare operand with '0' and '1' */
-if 0 then exit
-if 0 then exit; else nop
+if 0 then call test_failed '1'
+if 0 then call test_failed '2'; else nop
 /* Selects are much the same. */
 select
-when 0 then exit
+when 0 then call test_failed '3'
 when 1 then nop
 otherwise nop
 end
@@ -22,46 +22,46 @@ end
 /* CRX has different assignment of constants than non-constants. */
 abc=0
 pqr=abc
-if pqr then exit
+if pqr then call test_failed '4'
 /* CRX compiles out 'stemming'. */
 stema.3 = 0
 stemb.abc.0 = stema.3
-if stemb.0.abc then exit
+if stemb.0.abc then call test_failed '5'
 /* Unary operators */
-abc=+1;if \abc then exit
-abc=\1;if abc then exit
-abc=-1;if \(-abc) then exit
+abc=+1;if \abc then call test_failed '6'
+abc=\1;if abc then call test_failed '7'
+abc=-1;if \(-abc) then call test_failed '8'
 /* Binary operators */
 if abc=abc then nop
-if abc\=abc then exit
-if abc<abc then exit
+if abc\=abc then call test_failed '9'
+if abc<abc then call test_failed '10'
 if abc<=abc then nop
 if abc>=abc then nop
-if abc>abc then exit
+if abc>abc then call test_failed '11'
 if abc==abc then nop
-if abc\==abc then exit
-if abc<<abc then exit
+if abc\==abc then call test_failed '12'
+if abc<<abc then call test_failed '13'
 if abc<<=abc then nop
 if abc>>=abc then nop
-if abc>>abc then exit
-if 5%2 \= 2 then exit
-if 2*2 \= 4 then exit
-if 2/2 \= 1 then exit
-if 5//2 \= 1 then exit
-if (1 && 1) \= 0 then exit
-if (1 | 0) \= 1 then exit
-if (1 & 1) \= 1 then exit
-if (2-1) \= 1 then exit
-if (2+1) \= 3 then exit
-if "a"||"b" \== "ab" then exit
-if "a" "b" \== "a b" then exit
-if 2**0 \== 1 then exit
+if abc>>abc then call test_failed '14'
+if 5%2 \= 2 then call test_failed '15'
+if 2*2 \= 4 then call test_failed '16'
+if 2/2 \= 1 then call test_failed '17'
+if 5//2 \= 1 then call test_failed '18'
+if (1 && 1) \= 0 then call test_failed '19'
+if (1 | 0) \= 1 then call test_failed '20'
+if (1 & 1) \= 1 then call test_failed '21'
+if (2-1) \= 1 then call test_failed '22'
+if (2+1) \= 3 then call test_failed '23'
+if "a"||"b" \== "ab" then call test_failed '24'
+if "a" "b" \== "a b" then call test_failed '25'
+if 2**0 \== 1 then call test_failed '26'
 A = 1 > 2
-if A then exit
+if A then call test_failed '27'
 drop A
-if A\=='A' then exit
+if A\=='A' then call test_failed '28'
 drop A.
-if A.\=='A.' then exit
+if A.\=='A.' then call test_failed '29'
 if 0 then do
 drop A.B
 drop (A.)
@@ -77,14 +77,14 @@ address "DOS" with output append stream A. input stream B.
 "DIR"
 */
 if datatype("b",'L') then nop
-if substr("abc",2,1) \== 'b' then exit
+if substr("abc",2,1) \== 'b' then call test_failed '30'
 j=2
-if substr("abc",j,1) \== 'b' then exit
-if length('abc') \= 3 then exit
+if substr("abc",j,1) \== 'b' then call test_failed '31'
+if length('abc') \= 3 then call test_failed '32'
 if 0 then do
-if countstr('c',"abcc") \= 2 then exit
-if max(2,1) \= 2 then exit
-if min(3,2,1) \= 1 then exit
+if countstr('c',"abcc") \= 2 then call test_failed '33'
+if max(2,1) \= 2 then call test_failed '34'
+if min(3,2,1) \= 1 then call test_failed '35'
 end
 nop
 numeric form Engineering
@@ -105,7 +105,7 @@ numeric fuzz
 numeric form
 numeric digits 9
 call digits
-if digits() <> 9 then exit
+if digits() <> 9 then call test_failed '36'
 parse version x;say x
 parse source x;say x
 parse value 2+2 with x
@@ -127,6 +127,8 @@ say 'Skipping "signal on lostdigits/signal off lostdigits" because bREXX cannot 
 signal on lostdigits
 signal off lostdigits
 */
+signal on error
+signal off error
 signal Trouble
 say "Signal didn't work"
 fail_count=fail_count+1
@@ -141,7 +143,7 @@ queue intest
 end
 call sub
 x=ftn()
-if x <> 99 then exit
+if x <> 99 then call test_failed '37'
 do 99
 end
 do 99 while 1
@@ -168,10 +170,10 @@ nop
 end
 end
 interpret "nop;interpret 'say 99'"
-if \abbrev('Print','Pri') then exit
-if left('abc def',6) \== 'abc de' then exit
-if overlay('123','abc',5,6,'+') \== 'abc+123+++' then exit
-if substr('abc',2,6,'.') \== 'bc....' then exit
+if \abbrev('Print','Pri') then call test_failed '38'
+if left('abc def',6) \== 'abc de' then call test_failed '39'if left('abc def',7) \== 'abc de' then call test_failed '39'
+if overlay('123','abc',5,6,'+') \== 'abc+123+++' then call test_failed '40'
+if substr('abc',2,6,'.') \== 'bc....' then call test_failed '41'
 
 done:
 say '... REGRESS_ done'
@@ -191,3 +193,8 @@ address error with output normal error append stream A.
 syntax:
 fail_count=fail_count+1
 signal done
+
+test_failed:
+say 'failed in test' arg(1)
+fail_count=fail_count+1
+return

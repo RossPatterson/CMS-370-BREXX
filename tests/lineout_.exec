@@ -57,6 +57,7 @@ call lineout file
 if system='CMS' then 'ERASE' file
 else if system='UNIX' then 'rm' file
 else if system='WIN64' then 'del' file
+call lineout file
 if system='CMS' then call lineout file 'F' 6+1, 'Line 1'
 else call lineout file, 'Line 1'
 call lineout file, 'Line 2'
@@ -101,6 +102,7 @@ x = linein(file)
 call test_failed '28'
 t28z:
 signal off notready
+call lineout file
 if system='CMS' then 'ERASE' file
 else if system='UNIX' then 'rm' file
 else if system='WIN64' then 'del' file

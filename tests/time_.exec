@@ -4,10 +4,12 @@ fail_count=0
 /* From TRL2. */
 say time()
 say time('C')
+say time('E')
 say time('H')
 say time('L')
 say time('M')
 say time('n')
+say time('R')
 say time('s')
 /* There are also lots of conversions. */
 /* say time('s',"16:54:22",'N') need to debug */

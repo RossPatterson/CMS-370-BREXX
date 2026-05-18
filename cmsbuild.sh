@@ -221,6 +221,7 @@ herccontrol "/logon maintc maintc" -w "^VM Community Edition"
 herccontrol "/" -w "^Ready;"
 herccontrol "/BRXSRCH" -w "^Ready;"
 herccontrol "/runtest_" -w "^Ready;"
+herccontrol "/rexxcps" -w "^Ready;"
 herccontrol "/logoff" -w "^VM/370 Online"
 
 # Export version string

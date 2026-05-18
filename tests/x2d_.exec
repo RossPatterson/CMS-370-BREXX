@@ -84,7 +84,7 @@ if is_brexx=0 then do
     Numeric Digits 1000
     if x2D('eeeeeeeeeeeeeeeeeeeeeeeee') \==,
         '1183140560213014108063589658350' then call test_failed '68'
-Numeric Digits
+    Numeric Digits
 end
 if x2d(01234) \== '4660' then call test_failed '69'
 if x2d(1E2) \== '482' then call test_failed '70'

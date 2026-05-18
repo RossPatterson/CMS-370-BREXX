@@ -1,5 +1,7 @@
 bREXX CMS Change LOG
 ====================
+      - Add the tests that MVS bREXX had and we didn't.
+
 1.3.0 - 19 Dec 2026
 I0132 - EXECCOMM does not set SHVNEWV in SHVRET when a variable doesn't already exist.
       - Unify all the copies of VERSIONSTR for ease of maintenance.

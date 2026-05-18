@@ -14,6 +14,7 @@ else if system='WIN64' then do
     file='test.file'
     'del' file '2>NUL:'
 end
+cr = '0D'x /* In both ASCII and EBCDIC. */
 call lineout file, 'Line 1'
 call lineout file, 'Line 2'
 call lineout file, 'Line 3'
@@ -44,6 +45,7 @@ t7a:
 call test_failed '7, notready signaled'
 t7z:
 signal off notready
+if linein(file,2,2)!='Line 2'|| cr || 'Line 3' || cr then call test_failed '8'
 call lineout file
 if system='CMS' then 'erase' file
 else if system='UNIX' then 'rm' file
@@ -52,12 +54,12 @@ if system \= 'CMS' then do
    say 'skipped tests 8-9 due to not running on CMS'
    signal t9z
 end
-t8q = queued()
+t9q = queued()
 queue 'Hi Mom!'
-if queued() - t8q \== 1 then call test_failed '8'
-t9x = linein()
-if t9x \= 'Hi Mom!' then call test_failed '9'
-t9z:
+if queued() - t9q \== 1 then call test_failed '9'
+t10x = linein()
+if t10x \= 'Hi Mom!' then call test_failed '10'
+t10z:
 say '... LINEIN done'
 exit fail_count
 test_failed:

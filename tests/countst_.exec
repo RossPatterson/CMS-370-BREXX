@@ -3,7 +3,6 @@ say 'Testing COUNTSTR ...'
 fail_count=0
 /* These from TRL2. */
 if countstr('y','xyzzy') \= 2 then call test_failed '1'
-/* These from ??? */
 if countstr('bc','abcabcabc') \= 3 then call test_failed '2'
 if countstr('aa','aaaa') \= 2 then call test_failed '3'
 /* Loops forever - figure it out later
