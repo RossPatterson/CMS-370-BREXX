@@ -1,35 +1,80 @@
 /* Test the EXECCOMM interface */
-say 'Testing EXECCOMM ...'
+say 'Testing CMS EXECCOMM support ...'
 parse source system .
 fail_count=0
 if system\='CMS' then signal exit
 address COMMAND
-say 'Testing EXECCOMM'
 fail_count=0
-'GLOBAL MACLIB CMSHRC CMSLIB'
+'GLOBAL MACLIB DMSSP DMSGPI CMSHRC CMSLIB'
+'ERASE CMSEXCM TESTVARS A'
 signal on error
 'ASSEMBLE CMSEXCM'
-'LOAD CMSEXCM'
+'LOAD CMSEXCM (NOMAP CLEAR'
 'GENMOD CMSEXCM'
+'ERASE CMSEXCM LISTING A'
+'ERASE CMSEXCM TEXT    A'
 signal off error
-'CMSEXCM SET TESTVAR Use this string for test data'
+testval = 'Use this string for test data'
+'CMSEXCM SET TESTVAR' testval
 if rc \== 0 then call test_failed '1, rc='
-if testvar \== 'Use this string for test data' then call test_failed '2, testvar=/' || testvar || '/'
-setvar = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-say 'Variable value to retrieve is:' setvar
-'CMSEXCM FETCH SETVAR'
+if testvar \== testval then call test_failed '2, testvar=/' || testvar || '/'
+fetchvar = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+'CMSEXCM FETCH FETCHVAR'
 if rc \== 0 then call test_failed '3, rc='rc
-unsetvar = setvar
-say 'Variable value to unset is:' unsetvar
-if symbol('UNSETVAR') \== 'VAR' then call test_failed 'failed in test 4'
-'CMSEXCM DROP SETVAR'
-if rc \== 0 then call test_failed '5, rc='
-if symbol('SETVAR') \== 'LIT' then call test_failed 'failed in test 6'
+if rc = 0 then parse pull value
+if fetchvar \== value then call test_failed '4, value=/' || value || '/'
+drop value
+'CMSEXCM DROP FETCHVAR'
+if rc \== 0 then call test_failed '5, rc='rc
+if symbol('FETCHVAR') \== 'LIT' then call test_failed '6'
+
+'ERASE CMSEXCM EXPVARS A'
+'ERASE CMSEXCM OUTVARS A'
+expected.0 = 6
+expected.1 = Left('A="1"', 80)
+expected.2 = Left('B="bBb"', 80)
+expected.3 = Left('C.D="4..D"', 80)
+expected.4 = Left('C.1="4..1"', 80)
+expected.5 = Left('I.E="Mn"', 80)
+expected.6 = Left('I="jKl"', 80)
+'EXECIO' expected.0 'DISKW CMSEXCM EXPVARS A 0 F 80 ( FINIS STEM EXPECTED.'
+call t07a
+signal t07b
+t07a: procedure
+'EXECIO * DISKR CMSEXCM EXPVARS A (FINIS STEM X.'
+/* These two shouldn't be returned from FETCHALL */
+C. = 'NOPE'
+J. = 'k'
+do z = 1 to x.0
+   interpret x.z
+end
+drop z x. rc
+before = queued()
+'CMSEXCM FETCHALL'
+do (queued() - before) / 2
+   parse pull value
+   parse pull name
+   if name \= 'BEFORE' then /* Ignore BEFORE because it isn't imported from outside */ ,
+      'EXECIO 1 DISKW CMSEXCM OUTVARS A 0 F 80 (STRING' Left(name || '="' || value || '"', 80)
+end
+'FINIS CMSEXCM OUTVARS A'
+return
+t07b:
+queue '1 80'
+'SORT CMSEXCM OUTVARS  A CMSEXCM CMSUT2 A'
+'EXECIO * DISKR CMSEXCM CMSUT2 A (FINIS STEM OUTPUT.'
+do i = 1 to max(expected.0, output.0)
+   if expected.i \== output.i then call test_failed '7.'i ': expected='strip(expected.i) 'output='strip(output.i)
+end
+drop expected. output.
+
 done:
 signal off error
-'ERASE CMSEXCM LISTING A'
-'ERASE CMSEXCM MODULE A'
-'ERASE CMSEXCM TEXT A'
+'ERASE CMSEXCM CMSUT1  A'
+'ERASE CMSEXCM CMSUT2  A'
+'ERASE CMSEXCM EXPVARS A'
+'ERASE CMSEXCM MODULE  A'
+'ERASE CMSEXCM OUTVARS A'
 exit:
 say '... EXECCOMM done'
 exit fail_count

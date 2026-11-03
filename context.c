@@ -40,6 +40,9 @@ void InitContext() {
     context->interpre_SignalLine[0] = '\0';
 
     context->rawstdin = fopen("CONSOLE", "rb");
+
+    /* rxexcomm.c */
+    context->rxexcomm_gndata = NULL;
 }
 
 #undef __CONTEXT_C__

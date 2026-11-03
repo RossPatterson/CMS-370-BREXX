@@ -6,6 +6,7 @@
 #include "nextsymb.h"
 #include "dqueue.h"
 #include "lstring.h"
+#include "rxexcomm.h"
 
 #ifndef __CONTEXT_H__
 #define __CONTEXT_H__
@@ -15,7 +16,10 @@ typedef struct Context Context;
 struct Context {
    /* rexx.h */
    int rexx__debug__;
-   /* Everything above here must match the CONTEXT assembler macro. */
+
+   /* rxexcomm.h */
+   RxExCommGnData *rxexcomm_gndata;
+   /* Everything above here must match the BRXCTX assembler macro. */
 
    /* interpre.h */
    int interpreRx_proc;  /* current procedure */

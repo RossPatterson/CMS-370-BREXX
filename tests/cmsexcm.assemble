@@ -47,23 +47,27 @@ EPLSET   DS    0H
          MVC   EPLLEFT,EPLENGTH   Set remaining bytes to scan
 *                                 EPLTOKEN has next parm
 *
-* Retrieve a command of DROP, FETCH, or SET
+* Retrieve the command.
 *
          LA    R4,=CL8'COMMAND'
          BAL   R14,NXTTOKEN       Get the next token
          B     MISSING            Bif operand is missing
 *
          MVC   COMMAND,EPLTOKEN   Remember command verb
-         CLC   =C'DROP',EPLTOKEN
+         CLC   =C'DROP ',EPLTOKEN
          BE    VERBOK
-         CLC   =C'FETCH',EPLTOKEN
+         CLC   =C'FETCH ',EPLTOKEN
          BE    VERBOK
-         CLC   =C'SET',EPLTOKEN
-         BNE   VERBERR            Nither FETCH or SET found
+         CLC   =C'FETCHALL',EPLTOKEN
+         BE    VERBOK
+         CLC   =C'SET ',EPLTOKEN
+         BNE   VERBERR            Invalid verb.
 VERBOK   DS    0H
 *
 * Retrieve a variable name token
 *
+         CLC   =C'FETCHALL',COMMAND  Is it FETCHALL?
+         BE    FETCHALL           Yes, no variable name.
          LA    R4,=CL8'VARIABLE'
          BAL   R14,NXTTOKEN       Get the next token
          B     MISSING            Bif operand is missing
@@ -119,10 +123,10 @@ EXITRC   DS    0H
 *                                                            *
 *------------------------------------------------------------*
 DROP     DS    0H
-         USING SHVBLOCK,R5
+         LA    R9,SHVAREA
+         USING SHVBLOCK,R9
          LA    R1,VARNAME         REXX variable name address
          L     R0,VARNAMEL        REXX variable name length
-         LA    R5,SHVAREA
          XC    SHVBLOCK(SHVBLEN),SHVBLOCK
          XC    SHEPLIST(16),SHEPLIST
 *
@@ -133,31 +137,30 @@ DROP     DS    0H
 *
          LA    R1,EXECCOMM        Fill in
          ST    R1,SHEPLIST           EPLIST
-         ST    R5,SHEPL4          Word 4 -> SHVBLOCK
+         ST    R9,SHEPL4          Word 4 -> SHVBLOCK
          LA    R0,SHEPLIST
          ICM   R1,B'1000',=X'02'
          SVC   202
          DC    AL4(1)
          B     EXITRC
-         DROP  R5
+         DROP  R9
 *------------------------------------------------------------*
 *                                                            *
 * Retrieve incoming information from the calling EXEC        *
 *                                                            *
 *------------------------------------------------------------*
 FETCH    DS    0H
-         USING SHVBLOCK,R5
+         LA    R9,SHVAREA
+         USING SHVBLOCK,R9
+         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
+         MVI   SHVCODE,SHVFETCH   Fetch variable value
 *
 * Retrieve input from a REXX variable
 *
-*
          LA    R1,VARNAME         REXX variable name address
          L     R0,VARNAMEL        REXX variable name length
-         LA    R5,SHVAREA
-         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
          XC    SHEPLIST(16),SHEPLIST
 *
-         MVI   SHVCODE,SHVFETCH   Fetch variable value
          ST    R1,SHVNAMA         Set VAR name address
          ST    R0,SHVNAML                  and length
          LA    R2,BUFFER
@@ -168,7 +171,7 @@ FETCH    DS    0H
 *
          LA    R1,EXECCOMM        Fill in
          ST    R1,SHEPLIST           EPLIST
-         ST    R5,SHEPL4          Word 4 -> SHVBLOCK
+         ST    R9,SHEPL4          Word 4 -> SHVBLOCK
          LA    R0,SHEPLIST
          ICM   R1,B'1000',=X'02'
          SVC   202
@@ -183,35 +186,105 @@ FETCH    DS    0H
          L     R4,SHVVALA         REXX variable value address
          L     R5,SHVVALL         REXX variable value length
 *
-         MVC   LINEDITL(LINEDISZ),LINEDITP Set pattern
-         MVI   LINEDITB,255         Set buffer size in byte 1
          LINEDIT TEXT='Value: .........................................*
                ......................................',                *
-               BUFFA=LINEDITB,DISP=TYPE,                               *
                SUB=(CHARA,((R4),(R5))),                                *
-               MF=(E,LINEDITL)
+               DOT=NO,MF=(E,LINEDITL)
+         MVC   ATTNPLST(8),=CL8'ATTN'  Set
+         MVC   ATTNPLST+8(4),=CL4'LIFO'  up
+         ST    R4,ATTNPLST+12               ATTN
+         STC   R5,ATTNPLST+12                  plist.
+         LA    R1,ATTNPLST    Stack
+         SVC   202               response.
+         DC    AL4(1)
          SR    R15,R15
          B     EXITRC
-         DROP  R5
+         DROP  R9
+*------------------------------------------------------------*
+*                                                            *
+* Retrieve all the variables from the calling EXEC           *
+*                                                            *
+*------------------------------------------------------------*
+FETCHALL DS    0H
+         LA    R9,SHVAREA
+         USING SHVBLOCK,R9
+         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
+         MVI   SHVCODE,SHVNEXTV   Fetch variable value
+         XC    SHEPLIST(16),SHEPLIST
+FALOOP   DS    0H
+*
+         LA    R0,BUFFER2         REXX variable name buffer address
+         LA    R1,L'BUFFER2          and length.
+         ST    R0,SHVNAMA         Set in
+         ST    R1,SHVUSER            SHVBLOCK.
+*
+         LA    R0,BUFFER
+         LA    R1,L'BUFFER
+         ST    R0,SHVVALA         Address of value buffer
+         ST    R1,SHVBUFL         Length of the buffer
+*
+         LA    R1,EXECCOMM        Fill in
+         ST    R1,SHEPLIST           EPLIST
+         ST    R9,SHEPL4          Word 4 -> SHVBLOCK
+         LA    R0,SHEPLIST
+         ICM   R1,B'1000',=X'02'
+         SVC   202
+         DC    AL4(1)
+         TM    SHVRET,SHVLVAR    Are we done?
+         BO    EXIT0             Yes, exit.
+         LTR   R15,R15           Error?
+         BNZ   EXITRC            Yes, exit.
+*
+         L     R4,SHVNAMA         REXX variable name address
+         L     R5,SHVNAML            and length.
+*
+         LINEDIT TEXT='Name: ..........................................*
+               .....................................',                 *
+               SUB=(CHARA,((R4),(R5))),                                *
+               DOT=NO,MF=(E,LINEDITL)
+         MVC   ATTNPLST(8),=CL8'ATTN'  Set
+         MVC   ATTNPLST+8(4),=CL4'LIFO'  up
+         ST    R4,ATTNPLST+12               ATTN
+         STC   R5,ATTNPLST+12                  plist.
+         LA    R1,ATTNPLST    Stack
+         SVC   202               response.
+         DC    AL4(1)
+         SR    R15,R15
+*
+         L     R4,SHVVALA         REXX variable value address
+         L     R5,SHVVALL         REXX variable value length
+*
+         LINEDIT TEXT='Value: .........................................*
+               ......................................',                *
+               SUB=(CHARA,((R4),(R5))),                                *
+               DOT=NO,MF=(E,LINEDITL)
+         MVC   ATTNPLST(8),=CL8'ATTN'  Set
+         MVC   ATTNPLST+8(4),=CL4'LIFO'  up
+         ST    R4,ATTNPLST+12               ATTN
+         STC   R5,ATTNPLST+12                  plist.
+         LA    R1,ATTNPLST    Stack
+         SVC   202               response.
+         DC    AL4(1)
+         SR    R15,R15
+         B     FALOOP         Go get next variable.
+         DROP  R9
 *------------------------------------------------------------*
 *                                                            *
 * Send data to an EXEC caller                                *
 *                                                            *
 *------------------------------------------------------------*
 SET      DS    0H
-         USING SHVBLOCK,R5
+         LA    R9,SHVAREA
+         USING SHVBLOCK,R9
+         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
+         XC    SHEPLIST(16),SHEPLIST
 *
 * Send output to a REXX variable
-*
 *
          L     R3,STRINGBF        Set buffer addr
          L     R2,STRINGBL        Set length
          L     R0,VARNAMEL        REXX variable name length
          LA    R1,VARNAME         REXX variable name address
-*
-         LA    R5,SHVAREA
-         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
-         XC    SHEPLIST(16),SHEPLIST
 *
          MVI   SHVCODE,SHVSTORE   Call to set variable value
          ST    R1,SHVNAMA         Set VAR name address
@@ -221,12 +294,13 @@ SET      DS    0H
 *
          LA    R1,EXECCOMM        Fill in
          ST    R1,SHEPLIST           EPLIST
-         ST    R5,SHEPL4          Word 4 -> SHVBLOCK
+         ST    R9,SHEPL4          Word 4 -> SHVBLOCK
          LA    R0,SHEPLIST
          ICM   R1,B'1000',=X'02'
          SVC   202
          DC    AL4(1)
          B     EXITRC
+         DROP  R9
 *------------------------------------------------------------*
 *                                                            *
 *        Next Token Scan                                     *
@@ -265,76 +339,40 @@ NXTTOK5  DS    0H
 *                                                            *
 *------------------------------------------------------------*
 VERBERR  DS    0H
-         MVC   LINEDITL(LINEDISZ),LINEDITP Set pattern
-         MVI   LINEDITB,255       Set buffer size in byte 1
-         LINEDIT TEXT='First token must be FETCH or SET',              *
-               BUFFA=LINEDITB,DISP=TYPE,                               *
+         LINEDIT TEXT='First token must be DROP, FETCH, FETCHALL, PRIV,*
+                or SET',                                               *
                MF=(E,LINEDITL)
          LA    R15,16
          B     EXITRC
 MISSING  DS    0H
-         MVC   LINEDITL(LINEDISZ),LINEDITP Set pattern
-         MVI   LINEDITB,255       Set buffer size in byte 1
          LINEDIT TEXT='Missing ........ operand',                      *
-               BUFFA=LINEDITB,DISP=TYPE,                               *
                SUB=(CHARA,((R4),8)),                                   *
                MF=(E,LINEDITL)
          LA    R15,16
          B     EXITRC
 NOOPTV   DS    0H
-         MVC   LINEDITL(LINEDISZ),LINEDITP Set pattern
-         MVI   LINEDITB,255       Set buffer size in byte 1
-         LINEDIT TEXT='No data to FETCH or SET',                       *
-               BUFFA=LINEDITB,DISP=TYPE,                               *
+         LINEDIT TEXT='No data to DROP, FETCH, or PRIV',               *
                MF=(E,LINEDITL)
          LA    R15,16
          B     EXITRC
  TITLE 'Constants'
-*
-LINEDITP LINEDIT MF=L,MAXSUBS=5
-LINEDISZ EQU   *-LINEDITP
-*
-*------------------------------------------------------------*
-*  Constants and Literals                                    *
-*------------------------------------------------------------*
          DS    0D
 EXECCOMM DC    CL8'EXECCOMM'
          DC    XL8'FFFFFFFFFFFFFFFF'
-*
-MAXWORD  DC    A(X'7FFFFFFF')     Maximum positive integer
 *
          LTORG ,
  TITLE 'Shared Variable Communications Block'
          SHVBLOCK ,
 *
  TITLE 'Work Area Definitions'
-*------------------------------------------------------------*
-*  Program Work Areas                                        *
-*------------------------------------------------------------*
 WORKAREA DSECT
          DS    18A
 COMMAND  DS    CL8                Program command name
 VARNAME  DS    CL8                Program variable name
 VARLEN   DS    FL8                Program variable name length
 *
-DWORD    DS    D                  Doubleword work area
-*
 STRINGBF DS    A                  Buffer for STRING value
 STRINGBL DS    F                  Length of string buffer
-*
-CPBUFF   DS    A                  CP command response buffer
-CPBUFFL  DS    F                  CP command buffer size
-CPRESPNX DS    A                  CP response next line addr
-CPRESPRL DS    F                  CP response remaining length
-*
-FILTERA  DS    A                  Ptr to AVOID/FIND/LOCATE
-FILTERL  DS    F                    filter and length of it
-*
-MARGIN1  DS    F                  Selection column range
-MARGIN2  DS    F
-*
-ZONE1    DS    F                  Search zone start column
-ZONE2    DS    F                  Search zone end column
 *
 VARNAMEA DS    A                  Address of VAR or STEM name
 VARNAMEL DS    F                  Length of the name
@@ -346,17 +384,13 @@ EPLNXT   DS    A                  Address of next byte to scan
 EPLTOKEN DS    CL8                Last token scaned from EPLIST
 EPLLOCAL DS    CL(2*80)           EPLIST saved uppercase copy
 *                                 +EPLENGTH is lowercase copy
-*
-CVBSAVE  DS    8A                 Hold R14-R5 in CVB
-REXSAVE  DS    8A                 Hold R14-R5 in GETREXXV
-*                                            and PUTREXXV
-SAVEAREA DS    15A                Save area for R14-R12
-*
-PLISTBLD DS    0D                 Various plists built here
-         DS    5D
+         DS    0D
 LINEDITL LINEDIT MF=L,MAXSUBS=5
-LINEDITB DS    CL133              LINEDIT BUFFER
 *
+         DS    0D
+ATTNPLST DS    CL8,CL4,F          ATTN plist.
+*
+         DS    0D
 SHEPLIST DS    A                  EPLIST for EXECCOMM call
          DS    A
          DS    A
@@ -366,6 +400,7 @@ SHVAREA  DS    ((SHVBLEN+7)/8)D   SHVBLOCK build area
 *
          DS    0D
 BUFFER   DS    CL256
+BUFFER2  DS    CL256
 WORKSIZE EQU   *-WORKAREA
          REGEQU ,
          AFT ,

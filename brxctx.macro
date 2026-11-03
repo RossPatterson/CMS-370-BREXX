@@ -6,4 +6,5 @@ BRXCTX   DSECT ,
 *        the C context.h header file.
 *
 CTXDEBUG DS    F                   int rexx__debug__;
+CTXEXDAT DS    A                   RxExCommGnData *rxexcomm_gndata;
          MEND  ,
