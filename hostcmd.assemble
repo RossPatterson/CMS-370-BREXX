@@ -266,6 +266,7 @@ EXECCOMM DS    0D
          L     R15,=F'-1'
          BNE   RXERRXIT           Error exit if not
 *
+         XC    EXCMRET,EXCMRET    All is well so far.
          L     R5,12(,R5)         Fetch a pointer to a chain
          USING SHVBLOCK,R5           chain of SHVBLOCKS
 *------------------------------------------------------------*
@@ -541,10 +542,10 @@ RXERNDB1 DS    0H
          SVC   202                   output to
          DC    AL4(1)                   complete.
 RXERNDBG DS    0H
-         SR     R15,R15           Set the return code
-         IC     R15,SHVRET
-         LTR    R15,R15           Success with this SHVNLOK?
-         BNZ    RXERRXIT          Sadly, no. Return to caller
+         IC     R15,SHVRET        Get request RC.
+         N      R15,=A(B'111111000')  Turn off non-error bits.
+         O      R15,EXCMRET       Add in prior request's bits.
+         ST     R15,EXCMRET       Save for final exit.
          ICM    R5,B'1111',SHVNEXT More SHVBLOCKs to process?
          BNZ    MAINLOOP          If so go do that
 RXERRXIT DS     0H                Enter here with rc in R15
@@ -633,6 +634,7 @@ RXENAMEA DS    A                  Ptr to variable name buffer.
 RXENAMEL DS    A                  Ptr to variable name buffer length.
 RXEBUFFA DS    A                  Ptr to value buffer.
 RXEBUFFL DS    A                  Ptr to value buffer length.
+EXCMRET  DS    F              Composite RC from all SHVBLOCKs.
 *
 *  DO NOT re-order the next two save areas!
          DS    0D

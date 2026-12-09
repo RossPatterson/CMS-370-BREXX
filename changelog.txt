@@ -1,5 +1,6 @@
 bREXX CMS Change LOG
 ====================
+I0130 - EXECCOMM returns wrong RCs.
 I0111 - EXECCOMM doesn't support fetching variables without knowing names
         (SHVNEXTV).
 I0127 - Host commands aren't run if too long.
