@@ -266,17 +266,7 @@ I_LoadOption(const PLstr value, const int opt) {
             break;
 
         case version_opt: ;
-            /* We know that rexx.h:VERSIONSTR ends with "Mmm dd yyyy", and we
-               need it to be "dd Mmm yyyy". You can't do that in a #define,
-               so we do it here instead :-(
-             */
-            int vslen = strlen(VERSIONSTR);
-            char * versionstr = MALLOC(vslen+1, "versionString");
-            strcpy(versionstr, VERSIONSTR);
-            strncpy(versionstr + vslen-8,  VERSIONSTR + vslen-11, 3); // "Mmm"
-            strncpy(versionstr + vslen-11, VERSIONSTR + vslen-7,  3); // "dd "
-            Lscpy(value, versionstr);
-            FREE(versionstr);
+            Lscpy(value, context->interpre_versionstr);
             break;
 
         case os_opt:

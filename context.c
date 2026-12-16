@@ -8,6 +8,7 @@
 
 void InitContext() {
     Context *context = (Context *) CMSPGAll(sizeof(Context));
+    int n;
 
     /* bmem.c */
     context->bmem_mem_head = NULL;
@@ -38,6 +39,15 @@ void InitContext() {
     context->interpre_SignalCondition[0] = '\0';
     context->interpre_SignalDescription[0] = '\0';
     context->interpre_SignalLine[0] = '\0';
+    /* We know that rexx.h:VERSIONSTR ends with "Mmm dd yyyy", and we
+       need it to be "dd Mmm yyyy". You can't do that in a #define,
+       so we do it here instead :-(
+     */
+    n = strlen(VERSIONSTR);
+    context->interpre_versionstr = MALLOC(n + 1, "versionString");
+    strcpy(context->interpre_versionstr, VERSIONSTR);
+    strncpy(context->interpre_versionstr + n - 8,  VERSIONSTR + n - 11, 3); // "Mmm"
+    strncpy(context->interpre_versionstr + n - 11, VERSIONSTR + n - 7,  3); // "dd "
 
     context->rawstdin = fopen("CONSOLE", "rb");
 

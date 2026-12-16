@@ -241,8 +241,9 @@ the various ways to install bREXX from the `BRXBUILD` results.
 ### Releasing
 
 To create a new release of bREXX for CMS, update the release number (_i.e._,
-`#define CMS_VERSION x.y.z`) in `config.h`, compile `interpre.c` and `main.c`,
-and verify the result (_e.g._, `DMSREX VERSION` and `PARSE VERSION`).  When
+`#define CMS_VERSION x.y.z`) in `config.h`, compile `main.c`,
+and verify the result (_e.g._, `DMSREX VERSION`, `PARSE VERSION`, and the
+`CMSEXCM_` test of `SHVPRIV V`).  When
 all is correct, push the code to GitHub, then tag it as "`vx.y.z".  The build
 system will recognize tags beginning with "v" and create a release in GitHub.
 

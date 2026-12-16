@@ -140,6 +140,7 @@ struct Context {
    char interpre_SignalCondition[9];
    char interpre_SignalDescription[64];
    char interpre_SignalLine[64];
+   char *interpre_versionstr;
 
    /* lstring.h */
    double lstring_lLastScannedNumber;

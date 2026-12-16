@@ -268,17 +268,7 @@ RXEXCM(int operation, char *varname, int *varname_length,
                 response = 0;
                 break;
             case 'V': /* Version - the PARSE VERSION string. */
-                /* We know that rexx.h:VERSIONSTR ends with "Mmm dd yyyy", and we
-                   need it to be "dd Mmm yyyy". You can't do that in a #define,
-                   so we do it here instead :-(
-                 */
-                vslen = strlen(VERSIONSTR);
-                versionstr = MALLOC(vslen+1, "versionString");
-                strcpy(versionstr, VERSIONSTR);
-                strncpy(versionstr + vslen-8,  VERSIONSTR + vslen-11, 3); // "Mmm"
-                strncpy(versionstr + vslen-11, VERSIONSTR + vslen-7,  3); // "dd "
-                Lcat(&tempstr, versionstr);
-                FREE(versionstr);
+                Lcat(&tempstr, context->interpre_versionstr);
                 response = 0;
                 break;
             default:

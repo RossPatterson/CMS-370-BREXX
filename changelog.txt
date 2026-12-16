@@ -1,5 +1,6 @@
 bREXX CMS Change LOG
 ====================
+      - Unify all the copies of VERSIONSTR for ease of maintenance.
 I0110 - EXECCOMM doesn't support fetching "private information".
 I0130 - EXECCOMM returns wrong RCs.
 I0111 - EXECCOMM doesn't support fetching variables without knowing names

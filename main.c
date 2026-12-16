@@ -56,6 +56,8 @@ main(int ac, char *av[]) {
 
     initial_debug = ( ( (unsigned int) CMSGetNUCON((void *) REXX_ENTRY_HANDLE) >> 24) & 0x80) == 0x80;
 
+    InitContext();
+    context = CMSGetPG();
     if (CMScalltype() != 5) {
         if (issamearg("DMSREX", av[0])) {
             int show_version_msg = 0;
@@ -95,11 +97,11 @@ main(int ac, char *av[]) {
             CMSSetNUCON((void *) REXX_ENTRY_HANDLE, entry_point);
 
             if (show_version_msg) {
-                printf("bREXX Version %s ", VERSIONSTR " "
-                #ifndef __DEBUG__
-                    "no"
-                #endif
-                    "debug\n");
+                printf("bREXX Version %s %s\n", context->interpre_versionstr,
+                    #ifndef __DEBUG__
+                        "no"
+                    #endif
+                        "debug");
             }
             if (show_debug_msg) {
                 printf("bREXX Entry Address is 0x%x saved in NUCON at 0x%x, debugging is %s.\n",
@@ -109,7 +111,6 @@ main(int ac, char *av[]) {
         }
     }
 
-    InitContext();
     context = (Context *) CMSGetPG();
     if (initial_debug) {
        (context->rexx__debug__) = TRUE;    /* Turn on bREXX debugging */
