@@ -291,14 +291,26 @@ MAINLOOP DS    0H                 Process next SHVBLOCK
                DOT=NO,MF=(E,LINEDPL)
 MAINNDBG DS    0H
 *------------------------------------------------------------*
-* We do not implement the "symbolic" interface.              *
+* It turns out bREXX has never implemented the Direct        *
+* interface, only the Symbolic, despite what EXECIO and this *
+* module think.  For now, we treat them identically.  This   *
+* can produce incorrect results for Direct requests, but     *
+* we'll fix that later.  See                                 *
+* https://github.com/adesutherland/CMS-370-BREXX/issues/109  *
+* for more details.                                          *
 *------------------------------------------------------------*
-         CLI   SHVCODE,SHVSTORE   Direct Store?
+         CLI   SHVCODE,SHVSYSET   Symbolic Store?
          BE    EXCSET             Yes, do it.
-         CLI   SHVCODE,SHVFETCH   Direct Fetch?
+         CLI   SHVCODE,SHVSTORE   Direct Store?
+         BE    EXCSET             Yes, do it the same way.
+         CLI   SHVCODE,SHVSYFET   Symbolic Fetch?
          BE    EXCFETCH           Yes, do it.
-         CLI   SHVCODE,SHVDROPV   Direct Drop?
+         CLI   SHVCODE,SHVFETCH   Direct Fetch?
+         BE    EXCFETCH           Yes, do it the same way.
+         CLI   SHVCODE,SHVSYDRO   Symbolic Drop?
          BE    EXCDROPV           Yes, do it.
+         CLI   SHVCODE,SHVDROPV   Direct Drop?
+         BE    EXCDROPV           Yes, do it the same way.
          CLI   SHVCODE,SHVNEXTV   Fetch Next?
          BE    EXCNEXTV           Yes, do it.
          CLI   SHVCODE,SHVPRIV    Fetch Private?

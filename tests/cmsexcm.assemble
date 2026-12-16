@@ -49,29 +49,43 @@ EPLSET   DS    0H
 *
 * Retrieve the command.
 *
-         LA    R4,=CL8'COMMAND'
+         LA    R4,=CL8'command'
          BAL   R14,NXTTOKEN       Get the next token
          B     MISSING            Bif operand is missing
 *
          MVC   COMMAND,EPLTOKEN   Remember command verb
-         CLC   =C'DROP ',EPLTOKEN
+         MVI   CODE,SHVDROPV
+         CLC   =C'SHVDROPV',COMMAND
          BE    VERBOK
-         CLC   =C'FETCH ',EPLTOKEN
+         MVI   CODE,SHVFETCH
+         CLC   =C'SHVFETCH',COMMAND
          BE    VERBOK
-         CLC   =C'FETCHALL',EPLTOKEN
+         MVI   CODE,SHVNEXTV
+         CLC   =C'SHVNEXTV',COMMAND
          BE    VERBOK
-         CLC   =C'SET ',EPLTOKEN
-         CLC   =C'PRIV',EPLTOKEN
+         MVI   CODE,SHVPRIV
+         CLC   =C'SHVPRIV ',COMMAND
          BE    VERBOK
-         CLC   =C'SET',EPLTOKEN
-         BNE   VERBERR            Invalid verb.
+         MVI   CODE,SHVSTORE
+         CLC   =C'SHVSTORE',COMMAND
+         BE    VERBOK
+         MVI   CODE,SHVSYDRO
+         CLC   =C'SHVSYDRO',COMMAND
+         BE    VERBOK
+         MVI   CODE,SHVSYFET
+         CLC   =C'SHVSYFET',COMMAND
+         BE    VERBOK
+         MVI   CODE,SHVSYSET
+         CLC   =C'SHVSYSET',COMMAND
+         BE    VERBOK
+         B     VERBERR            Invalid verb.
 VERBOK   DS    0H
 *
 * Retrieve a variable name token
 *
-         CLC   =C'FETCHALL',COMMAND  Is it FETCHALL?
+         CLC   =C'SHVNEXTV',COMMAND  Is it FETCHALL?
          BE    FETCHALL           Yes, no variable name.
-         LA    R4,=CL8'VARIABLE'
+         LA    R4,=CL8'variable'
          BAL   R14,NXTTOKEN       Get the next token
          B     MISSING            Bif operand is missing
 *
@@ -87,22 +101,27 @@ FOUNDIT  DS    0H
          LA    R4,1(,R4)            length
          ST    R4,VARNAMEL
 *
-         CLC   =C'DROP',COMMAND
+         CLC   =C'SHVDROPV',COMMAND
          BE    DROP               Parsing complete for drop
-         CLC   =C'FETCH',COMMAND
+         CLC   =C'SHVSYDRO',COMMAND
+         BE    DROP               Parsing complete for drop
+         CLC   =C'SHVFETCH',COMMAND
          BE    FETCH              Parsing complete for fetch
-         CLC   =C'PRIV',COMMAND
-         BE    PRIV               Parsing complete for fetch private
+         CLC   =C'SHVSYFET',COMMAND
+         BE    FETCH              Parsing complete for fetch
+         CLC   =C'SHVPRIV ',COMMAND
+         BE    FETCH              Parsing complete for fetch private
 *
 * Retrieve rest of command line as variable contents
 *
+         LA    R4,=CL8'value'
          LM    R0,R1,EPLLEFT EPLNXT EPLIST Scan ptrs
          LTR   R0,R0              Anything after Variable name
-         BZ    NOOPTV             Missing value
+         BZ    MISSING            Missing value
          LA    R1,1(,R1)          If there it has to be
          BCTR  R0,0                  a blank which we skip
          LTR   R0,R0              Anything after the blank?
-         BZ    NOOPTV             Missing value
+         BZ    MISSING            Missing value
 *
          ST    R1,STRINGBF        Set buffer addr
          ST    R0,STRINGBL        Set length
@@ -135,7 +154,7 @@ DROP     DS    0H
          XC    SHVBLOCK(SHVBLEN),SHVBLOCK
          XC    SHEPLIST(16),SHEPLIST
 *
-         MVI   SHVCODE,SHVDROPV   Unset variable
+         MVC   SHVCODE,CODE       Unset variable
          ST    R1,SHVNAMA         Set VAR name address
          ST    R0,SHVNAML                  and length
          LA    R2,BUFFER
@@ -158,15 +177,7 @@ FETCH    DS    0H
          LA    R9,SHVAREA
          USING SHVBLOCK,R9
          XC    SHVBLOCK(SHVBLEN),SHVBLOCK
-         MVI   SHVCODE,SHVFETCH   Fetch variable value
-         B     FETCH2
-*
-PRIV     DS    0H
-         LA    R9,SHVAREA
-         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
-         MVI   SHVCODE,SHVPRIV    Fetch private value
-*
-FETCH2   DS    0H
+         MVC   SHVCODE,CODE       Fetch variable value
 *
 * Retrieve input from a REXX variable
 *
@@ -222,7 +233,7 @@ FETCHALL DS    0H
          LA    R9,SHVAREA
          USING SHVBLOCK,R9
          XC    SHVBLOCK(SHVBLEN),SHVBLOCK
-         MVI   SHVCODE,SHVNEXTV   Fetch variable value
+         MVC   SHVCODE,CODE       Fetch variable value
          XC    SHEPLIST(16),SHEPLIST
 FALOOP   DS    0H
 *
@@ -299,7 +310,7 @@ SET      DS    0H
          L     R0,VARNAMEL        REXX variable name length
          LA    R1,VARNAME         REXX variable name address
 *
-         MVI   SHVCODE,SHVSTORE   Call to set variable value
+         MVC   SHVCODE,CODE       Call to set variable value
          ST    R1,SHVNAMA         Set VAR name address
          ST    R0,SHVNAML                  and length
          ST    R3,SHVVALA         Set VAR value address
@@ -352,19 +363,14 @@ NXTTOK5  DS    0H
 *                                                            *
 *------------------------------------------------------------*
 VERBERR  DS    0H
-         LINEDIT TEXT='First token must be DROP, FETCH, FETCHALL, PRIV,*
-                or SET',                                               *
+         LINEDIT TEXT='First token must be SHVDROPV, SHVFETCH, SHVNEXTV*
+               , SHVPRIV, SHVSTORE, SHVSYDRO, SHVSYFET, or SHVSYSET',  *
                MF=(E,LINEDITL)
          LA    R15,16
          B     EXITRC
 MISSING  DS    0H
          LINEDIT TEXT='Missing ........ operand',                      *
                SUB=(CHARA,((R4),8)),                                   *
-               MF=(E,LINEDITL)
-         LA    R15,16
-         B     EXITRC
-NOOPTV   DS    0H
-         LINEDIT TEXT='No data to DROP, FETCH, or PRIV',               *
                MF=(E,LINEDITL)
          LA    R15,16
          B     EXITRC
@@ -397,6 +403,7 @@ EPLNXT   DS    A                  Address of next byte to scan
 EPLTOKEN DS    CL8                Last token scaned from EPLIST
 EPLLOCAL DS    CL(2*80)           EPLIST saved uppercase copy
 *                                 +EPLENGTH is lowercase copy
+CODE     DS    X                  SHVCODE value (temp)
          DS    0D
 LINEDITL LINEDIT MF=L,MAXSUBS=5
 *

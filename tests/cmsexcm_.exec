@@ -15,16 +15,16 @@ signal on error
 'ERASE CMSEXCM TEXT    A'
 signal off error
 testval = 'Use this string for test data'
-'CMSEXCM SET TESTVAR' testval
+'CMSEXCM SHVSTORE TESTVAR' testval
 if rc \== 0 then call test_failed '1, rc='
 if testvar \== testval then call test_failed '2, testvar=/' || testvar || '/'
 fetchvar = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-'CMSEXCM FETCH FETCHVAR'
+'CMSEXCM SHVFETCH FETCHVAR'
 if rc \== 0 then call test_failed '3, rc='rc
 if rc = 0 then parse pull value
 if fetchvar \== value then call test_failed '4, value=/' || value || '/'
 drop value
-'CMSEXCM DROP FETCHVAR'
+'CMSEXCM SHVDROPV FETCHVAR'
 if rc \== 0 then call test_failed '5, rc='rc
 if symbol('FETCHVAR') \== 'LIT' then call test_failed '6'
 
@@ -50,7 +50,7 @@ do z = 1 to x.0
 end
 drop z x. rc
 before = queued()
-'CMSEXCM FETCHALL'
+'CMSEXCM SHVNEXTV'
 do (queued() - before) / 2
    parse pull value
    parse pull name
@@ -68,18 +68,18 @@ do i = 1 to max(expected.0, output.0)
 end
 drop expected. output.
 
-'CMSEXCM PRIV ALFA'
+'CMSEXCM SHVPRIV ALPHA'
 if rc \== 0 then call test_failed '8, rc='rc
 if rc = 0 then parse pull value
 if value \== arg(1) then call test_failed '9, arg='value
 drop value
-'CMSEXCM PRIV SIERRA'
+'CMSEXCM SHVPRIV SIERRA'
 if rc \== 0 then call test_failed '10, rc='rc
 if rc = 0 then parse pull value
 parse source x
 if value \== x then call test_failed '11, source='value
 drop value
-'CMSEXCM PRIV VICTOR'
+'CMSEXCM SHVPRIV VICTOR'
 if rc \== 0 then call test_failed '12, rc='rc
 if rc = 0 then parse pull value
 parse version x
