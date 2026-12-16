@@ -75,6 +75,7 @@ RXEXCM(int operation, char *varname, int *varname_length,
 /*            set to 1 to assign a REXX variable value      */
 /*            set to 2 to drop a REXX variable value        */
 /*            set to 3 to get the next REXX variable value  */
+/*            set to 4 to get the REXX "private data"       */
 /*                                                          */
 /*   varname  is a pointer to the name of the REXX variable */
 /*            being assigned or retrieved                   */
@@ -111,13 +112,18 @@ RXEXCM(int operation, char *varname, int *varname_length,
 /*            larger buffer and retries the variable        */
 /*            retrieval.                                    */
 /*----------------------------------------------------------*/
+    char *cp;
+    char filename[21];
     char response;
+    char *versionstr;
     Lstr name;
     Lstr pool;
     Lstr value;
     Lstr tempstr;
     int rc = 0;
     int actual_length;
+    int vslen;
+    RxFile *rxf;
     Context *context = (Context *) CMSGetPG();
 
     /* Build an LSTR to specify that the internal     */
@@ -210,6 +216,95 @@ RXEXCM(int operation, char *varname, int *varname_length,
         if (rc == 6) {
            free(context->rxexcomm_gndata);
            context->rxexcomm_gndata = NULL;
+        }
+    } else if (operation == 4) {
+        /* Retrieve "private data" value for the EXECCOMM caller */
+        Lupper(&name);
+        LZEROSTR(tempstr);
+        switch (LSTR(name)[0]) {
+            case 'A': /* Arg - the PARSE ARG string. */
+                if ((context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]) {
+                    Lstrcpy(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]);
+                }
+                response = 0;
+                break;
+            case 'S': /* Source - the PARSE SOURCE string: "os calltype fn ft fm pgmname env". */
+                Lcat(&tempstr, OS);
+                Lcat(&tempstr, " ");
+
+                switch ((context->rexx_proc)[(context->rexx_rx_proc)].calltype) {
+                    case CT_PROCEDURE:
+                        Lcat(&tempstr, "SUBROUTINE");
+                        break;
+                    case CT_FUNCTION:
+                        Lcat(&tempstr, "FUNCTION");
+                        break;
+                    default:
+                        Lcat(&tempstr, "COMMAND");
+                }
+                Lcat(&tempstr, " ");
+
+                rxf = (context->compileCompileClause)[0].fptr;
+                memset(filename, ' ', sizeof(filename));
+                /* Convert to ASCIIZ */
+                L2STR(&(rxf->name));
+                LASCIIZ(rxf->name);
+                /* "fn.ft.fm" -> "fn ft fm" */
+                strcpy(filename, LSTR(rxf->name));
+                if ((cp = strchr(filename, '.')) != NULL) *cp = ' ';
+                if ((cp = strchr(cp+1, '.')) != NULL) *cp = ' ';
+                Lcat(&tempstr, filename);
+                Lcat(&tempstr, " ");
+
+                Lcat(&tempstr, (context->rexx_prgname));
+                Lcat(&tempstr, " ");
+
+#define IS_PSW(field) (LLEN(*(field)) == 8 && LSTR(*(field))[3] == 0x00)
+                if (IS_PSW((context->rexx_proc)[(context->rexx_rx_proc)].env->name))
+                    Lcat(&tempstr, "?");
+                else
+                    Lstrcat(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].env->name);
+#undef IS_PSW
+                response = 0;
+                break;
+            case 'V': /* Version - the PARSE VERSION string. */
+                /* We know that rexx.h:VERSIONSTR ends with "Mmm dd yyyy", and we
+                   need it to be "dd Mmm yyyy". You can't do that in a #define,
+                   so we do it here instead :-(
+                 */
+                vslen = strlen(VERSIONSTR);
+                versionstr = MALLOC(vslen+1, "versionString");
+                strcpy(versionstr, VERSIONSTR);
+                strncpy(versionstr + vslen-8,  VERSIONSTR + vslen-11, 3); // "Mmm"
+                strncpy(versionstr + vslen-11, VERSIONSTR + vslen-7,  3); // "dd "
+                Lcat(&tempstr, versionstr);
+                FREE(versionstr);
+                response = 0;
+                break;
+            default:
+               response = 'F'; /* Bad variable name */
+        }
+
+        if (response == 0) {
+            /* If the data is longer than the size of the caller */
+            /* provided data area, truncate the data we return to*/
+            /* fit in the area, and inform the caller by setting */
+            /* Return Code 4. Return the actual length in the    */
+            /* caller word pointed to by buffer_length.          */
+
+            actual_length = LLEN(tempstr); /* Actual data length */
+
+            /* Copy all of the data if it will fit.              */
+            if (*buffer_length >= actual_length) {
+                MEMCPY(buffer_value, LSTR(tempstr), actual_length);
+            } else {
+                /* Copy the part of the data that will fit.        */
+                MEMCPY(buffer_value, LSTR(tempstr), *buffer_length);
+                rc = 4; /* Tell caller value truncated */
+            }
+
+            /* Return the actual data length to the caller.       */
+            *buffer_length = actual_length;
         }
     } else
         rc = 5;       /* Invalid operation */

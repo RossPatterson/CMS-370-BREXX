@@ -68,6 +68,24 @@ do i = 1 to max(expected.0, output.0)
 end
 drop expected. output.
 
+'CMSEXCM PRIV ALFA'
+if rc \== 0 then call test_failed '8, rc='rc
+if rc = 0 then parse pull value
+if value \== arg(1) then call test_failed '9, arg='value
+drop value
+'CMSEXCM PRIV SIERRA'
+if rc \== 0 then call test_failed '10, rc='rc
+if rc = 0 then parse pull value
+parse source x
+if value \== x then call test_failed '11, source='value
+drop value
+'CMSEXCM PRIV VICTOR'
+if rc \== 0 then call test_failed '12, rc='rc
+if rc = 0 then parse pull value
+parse version x
+if value \== x then call test_failed '13, version='value
+drop value
+
 done:
 signal off error
 'ERASE CMSEXCM CMSUT1  A'

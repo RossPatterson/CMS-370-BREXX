@@ -61,6 +61,9 @@ EPLSET   DS    0H
          CLC   =C'FETCHALL',EPLTOKEN
          BE    VERBOK
          CLC   =C'SET ',EPLTOKEN
+         CLC   =C'PRIV',EPLTOKEN
+         BE    VERBOK
+         CLC   =C'SET',EPLTOKEN
          BNE   VERBERR            Invalid verb.
 VERBOK   DS    0H
 *
@@ -88,6 +91,8 @@ FOUNDIT  DS    0H
          BE    DROP               Parsing complete for drop
          CLC   =C'FETCH',COMMAND
          BE    FETCH              Parsing complete for fetch
+         CLC   =C'PRIV',COMMAND
+         BE    PRIV               Parsing complete for fetch private
 *
 * Retrieve rest of command line as variable contents
 *
@@ -154,6 +159,14 @@ FETCH    DS    0H
          USING SHVBLOCK,R9
          XC    SHVBLOCK(SHVBLEN),SHVBLOCK
          MVI   SHVCODE,SHVFETCH   Fetch variable value
+         B     FETCH2
+*
+PRIV     DS    0H
+         LA    R9,SHVAREA
+         XC    SHVBLOCK(SHVBLEN),SHVBLOCK
+         MVI   SHVCODE,SHVPRIV    Fetch private value
+*
+FETCH2   DS    0H
 *
 * Retrieve input from a REXX variable
 *
