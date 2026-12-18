@@ -10,7 +10,26 @@
 #define RXEXCOMM_DBG
 #endif
 
-#define RXEXCOMM_DBG
+/* The SHVCODE values are defined by CMS in the SVHBLOCK macro.     */
+typedef unsigned int SHVCODE;
+    #define SHVSTORE 'S'     /* Set variable from given value.      */
+    #define SHVFETCH 'F'     /* Copy value of variable to buffer.   */
+    #define SHVDROPV 'D'     /* Drop variable.                      */
+    #define SHVSYSET 's'     /* Symbolic name Set variable.         */
+    #define SHVSYFET 'f'     /* Symbolic name Fetch variable.       */
+    #define SHVSYDRO 'd'     /* Symbolic name Drop variable.        */
+    #define SHVNEXTV 'N'     /* Fetch "next" variable.              */
+    #define SHVPRIV  'P'     /* Fetch private information.          */
+
+/* The SHVRET values are defined by CMS in the SVHBLOCK macro.      */
+typedef unsigned int SHVRET;
+    #define SHVCLEAN 0x00    /* Execution was OK                    */
+    #define SHVBADF  0x80    /* Invalid function code (SHVCODE)     */
+    #define SHVBADV  0x10    /* Value too long (EXEC 2 only)        */
+    #define SHVBADN  0x08    /* Invalid variable name               */
+    #define SHVTRUNC 0x04    /* Truncation occurred during "Fetch"  */
+    #define SHVLVAR  0x02    /* Last variable transferred (for "N") */
+    #define SHVNEWV  0x01    /* Variable did not exist              */
 
 #ifdef RXEXCOMM_DBG
 static BinLeaf *__dbgleaf__;
@@ -56,9 +75,10 @@ static Variable *__dbgvar__;
 #define DBGLEAF(LEAF) {}
 #endif /* #ifdef RXEXCOMM_DBG */
 
-static int get_next(char *varname, int *varname_length, char *buffer_value, int *buffer_length);
-static int gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname, int *varname_length,
-                      char *buffer_value, int *buffer_length);
+static void copy_and_trunc(char *output_buffer, PLstr input, int *output_length, SHVRET *retcode);
+static SHVRET get_next(char *varname, int *varname_length, char *buffer_value, int *buffer_length);
+static SHVRET gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname, int *varname_length,
+                         char *buffer_value, int *buffer_length);
 static void gn_push_binleaf(BinLeaf *binleaf);
 static void gn_push_bintree(BinTree *bintree);
 static void gn_push_scope(Scope scope);
@@ -66,16 +86,21 @@ static void gn_push_stem(BinLeaf *binleaf);
 static void gn_realloc_stack(int min_free);
 
 int __CDECL
-RXEXCM(int operation, char *varname, int *varname_length,
+RXEXCM(SHVCODE operation, char *varname, int *varname_length,
        char *buffer_value, int *buffer_length) {
 /*----------------------------------------------------------*/
 /* Entry conditions:                                        */
 /*                                                          */
-/*   operation set to 0 to retrieve a REXX variable value   */
-/*            set to 1 to assign a REXX variable value      */
-/*            set to 2 to drop a REXX variable value        */
-/*            set to 3 to get the next REXX variable value  */
-/*            set to 4 to get the REXX "private data"       */
+/*   operation                                              */
+/*      SHVDROPV: drop variable directly                    */
+/*      SHVFETCH: retrieve variable value directly          */
+/*      SHVDROPV: drop variable directly                    */
+/*      SHVNEXTV: get next REXX variable                    */
+/*      SHVPRIV:  get "private data"                        */
+/*      SHVSTORE: assign variable directly                  */
+/*      SHVSYFET: retrieve variable value symbolically      */
+/*      SHVSTORE: assign variable directly                  */
+/*      SHVSYDRO: drop variable symbolically                */
 /*                                                          */
 /*   varname  is a pointer to the name of the REXX variable */
 /*            being assigned or retrieved                   */
@@ -115,202 +140,198 @@ RXEXCM(int operation, char *varname, int *varname_length,
     char *cp;
     char filename[21];
     char response;
-    char *versionstr;
     Lstr name;
     Lstr pool;
     Lstr value;
     Lstr tempstr;
-    int rc = 0;
-    int actual_length;
-    int vslen;
+    int found;
     RxFile *rxf;
+    SHVRET execcomm_result;
     Context *context = (Context *) CMSGetPG();
 
-    /* Build an LSTR to specify that the internal     */
-    /* variable pool contains the variable.           */
-
+    /* Build an LSTR to specify that the internal variable  */
+    /* pool contains the variable.                          */
     LINITSTR(pool);
     Lfx(&pool, sizeof(dword));
     Licpy(&pool, context->rexx_rx_proc);
 
-    /* Build a 'name' LSTR from the varname argument, */
-    /* if the operation supplues it.                  */
-
+    /* Build a 'name' LSTR from the varname argument, if    */
+    /* the operation supplues it.                           */
     LINITSTR(name);
-    if (operation != 3) {
+    if (operation != SHVNEXTV) {
         Lfx(&name, *varname_length);
         Lmcpy(&name, varname, *varname_length);
     }
 
-    /* Build a 'tempstr' LSTR structure to receive    */
-    /* the value of the variable.  We do this because */
-    /* the EXECCOMM documentation says it gets        */
-    /* returned as a string, and we may need to       */
-    /* convert it.                                    */
-
+    /* Build a 'tempstr' LSTR structure to receive the      */
+    /* value of the variable.  We do this because the       */
+    /* EXECCOMM documentation says it gets returned as a    */
+    /* string, and we may need to convert it.               */
     LINITSTR(tempstr);
     Lfx(&tempstr, 6);
     Lscpy(&tempstr, "VALUE");
 
-    if (operation == 1) {
-        /* Assign variable a value from the EXECCOMM caller    */
-
-        /* Build a'value' LSTR from the buffer_value           */
-        /* and buffer_length input parameters.                 */
-
-        LINITSTR(value);
-        Lfx(&value, *buffer_length);
-        /* Lscpy(&value, buffer_value);                        */
-        /* We move in the value ourselves instead of calling   */
-        /* Lscpy, to support data buffers which contain        */
-        /* binary zeros. Lscpy has problems with that.         */
-        MEMCPY(LSTR(value), buffer_value, *buffer_length);
-        LLEN(value) = *buffer_length;
-        LTYPE(value) = LSTRING_TY;
-
-        /* Set the variable value                              */
-
-        response = RxPoolSet(&pool, &name, &value);
-        LFREESTR(value);                   /* Release the LSTR */
-    } else if (operation == 0) {
-        /* Retrieve a variable value for the EXECCOMM caller   */
-
-        response = RxPoolGet(&pool, &name, &tempstr);
-
-        if (response == 0) {
-            /* If variable has a numeric value, convert it to    */
-            /* the character form required by the EXECCOMM       */
-            /* specification.                                    */
-
-            if (LTYPE(tempstr) != LSTRING_TY) {
-                L2STR(&tempstr); /* Convert numeric to string      */
+    switch (operation) {
+        case SHVSTORE:       /* TODO: implement Direct Set. */
+        case SHVSYSET:
+            /* Assign variable a value from the EXECCOMM    */
+            /* caller.                                      */
+            RxVarFindName((context->rexx_proc)[context->rexx_rx_proc].scope, &name, &found);
+            LINITSTR(value);
+            Lfx(&value, *buffer_length);
+            MEMCPY(LSTR(value), buffer_value, *buffer_length);
+            LLEN(value) = *buffer_length;
+            LTYPE(value) = LSTRING_TY;
+            response = RxPoolSet(&pool, &name, &value);
+            switch (response) {
+                case 0:
+                    if (found) {
+                        execcomm_result = SHVCLEAN;
+                    } else {
+                    execcomm_result = SHVNEWV;
+                    }
+                    break;
+                case 'P':
+                    execcomm_result = SHVBADN;
+                    break;
+                default:
+                    execcomm_result = SHVBADF;
             }
-
-            /* If the data is longer than the size of the caller */
-            /* provided data area, truncate the data we return to*/
-            /* fit in the area, and inform the caller by setting */
-            /* Return Code 4. Return the actual length in the    */
-            /* caller word pointed to by buffer_length.          */
-
-            actual_length = LLEN(tempstr); /* Actual data length */
-
-            /* Copy all of the data if it will fit.              */
-            if (*buffer_length >= actual_length) {
-                MEMCPY(buffer_value, LSTR(tempstr), actual_length);
+            LFREESTR(value);            /* Release the LSTR */
+            break;               /* case SHVSTORE or SHVSET */
+        case SHVFETCH:     /* TODO: implement Direct Fetch. */
+        case SHVSYFET:
+            /* Retrieve a variable value for the EXECCOMM   */
+            /* caller.                                      */
+            response = RxPoolGet(&pool, &name, &tempstr);
+            switch (response) {
+                case 0:
+                    /* Successfully retrieved.              */
+                    execcomm_result = SHVCLEAN;
+                    if (LTYPE(tempstr) != LSTRING_TY) {
+                        /* Convert number to string. */
+                        L2STR(&tempstr);
+                    }
+                    copy_and_trunc(buffer_value, &tempstr, buffer_length, &execcomm_result);
+                    break;
+                case 'F':
+                    /* No such variable.                    */
+                    /* Return the name, with stem-tail      */
+                    /* components evaluated, which RxPoolGet*/
+                    /*  already filled in as  the value.    */
+                    execcomm_result = SHVNEWV;
+                    copy_and_trunc(buffer_value, &tempstr, buffer_length, &execcomm_result);
+                    break;
+                case 'P':
+                    execcomm_result = SHVBADN;
+                    break;
+                default:
+                    execcomm_result = SHVBADF;
+            }
+            break;             /* case SHVFETCH or SHVSYFET */
+        case SHVDROPV:      /* TODO: implement Direct Drop. */
+        case SHVSYDRO:
+            /* Drop variable from the EXECCOMM caller       */
+            RxVarFindName((context->rexx_proc)[context->rexx_rx_proc].scope, &name, &found);
+            if (found) {
+                RxVarDelInd((context->rexx_proc)[context->rexx_rx_proc].scope, &name);
+                execcomm_result = SHVCLEAN;
             } else {
-                /* Copy the part of the data that will fit.        */
-                MEMCPY(buffer_value, LSTR(tempstr), *buffer_length);
-                rc = 4; /* Tell caller value truncated */
+                execcomm_result = SHVNEWV;
             }
+            break;     /* operation == SHVDROPV or SHVSYDRO */
+        case SHVNEXTV:
+            /* Get next variable for the EXECCOMM caller.   */
+            /* If we've   returned the last variable, free  */
+            /* our workarea.                                */
+            execcomm_result = get_next(varname, varname_length, buffer_value, buffer_length);
+            if (execcomm_result == SHVLVAR) {
+                free(context->rxexcomm_gndata);
+                context->rxexcomm_gndata = NULL;
+            }
+            break;                         /* case SHVNEXTV */
+        case SHVPRIV:
+            /* Retrieve "private data" value for the        */
+            /* EXECCOMM caller.                             */
+            Lupper(&name);
+            LZEROSTR(tempstr);
+            execcomm_result = SHVCLEAN;
+            switch (LSTR(name)[0]) {
+                case 'A':         /* Arg: PARSE ARG string. */
+                    if ((context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]) {
+                        Lstrcpy(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]);
+                    }
+                    break;
+                case 'S':    /* Source: PARSE SOURCE string */
+                    Lcat(&tempstr, OS);
+                    Lcat(&tempstr, " ");
 
-            /* Return the actual data length to the caller.       */
-            *buffer_length = actual_length;
-        }
-    } else if (operation == 2) {
-        /* Drop variable from the EXECCOMM caller                 */
-        RxVarDelInd((context->rexx_proc)[context->rexx_rx_proc].scope, &name);
-    } else if (operation == 3) {
-        /* Get next variable for the EXECCOMM caller.  If we've   */
-        /* returned the last variable, free our workarea.         */
-        rc = get_next(varname, varname_length, buffer_value, buffer_length);
-        if (rc == 6) {
-           free(context->rxexcomm_gndata);
-           context->rxexcomm_gndata = NULL;
-        }
-    } else if (operation == 4) {
-        /* Retrieve "private data" value for the EXECCOMM caller */
-        Lupper(&name);
-        LZEROSTR(tempstr);
-        switch (LSTR(name)[0]) {
-            case 'A': /* Arg - the PARSE ARG string. */
-                if ((context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]) {
-                    Lstrcpy(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].arg.a[0]);
-                }
-                response = 0;
-                break;
-            case 'S': /* Source - the PARSE SOURCE string: "os calltype fn ft fm pgmname env". */
-                Lcat(&tempstr, OS);
-                Lcat(&tempstr, " ");
-
-                switch ((context->rexx_proc)[(context->rexx_rx_proc)].calltype) {
-                    case CT_PROCEDURE:
-                        Lcat(&tempstr, "SUBROUTINE");
-                        break;
-                    case CT_FUNCTION:
-                        Lcat(&tempstr, "FUNCTION");
-                        break;
-                    default:
-                        Lcat(&tempstr, "COMMAND");
-                }
-                Lcat(&tempstr, " ");
-
-                rxf = (context->compileCompileClause)[0].fptr;
-                memset(filename, ' ', sizeof(filename));
-                /* Convert to ASCIIZ */
-                L2STR(&(rxf->name));
-                LASCIIZ(rxf->name);
-                /* "fn.ft.fm" -> "fn ft fm" */
-                strcpy(filename, LSTR(rxf->name));
-                if ((cp = strchr(filename, '.')) != NULL) *cp = ' ';
-                if ((cp = strchr(cp+1, '.')) != NULL) *cp = ' ';
-                Lcat(&tempstr, filename);
-                Lcat(&tempstr, " ");
-
-                Lcat(&tempstr, (context->rexx_prgname));
-                Lcat(&tempstr, " ");
-
+                    switch ((context->rexx_proc)[(context->rexx_rx_proc)].calltype) {
+                        case CT_PROCEDURE:
+                            Lcat(&tempstr, "SUBROUTINE");
+                            break;
+                        case CT_FUNCTION:
+                            Lcat(&tempstr, "FUNCTION");
+                            break;
+                        default:
+                            Lcat(&tempstr, "COMMAND");
+                    }
+                    Lcat(&tempstr, " ");
+                    rxf = (context->compileCompileClause)[0].fptr;
+                    memset(filename, ' ', sizeof(filename));
+                    /* Convert to ASCIIZ */
+                    L2STR(&(rxf->name));
+                    LASCIIZ(rxf->name);
+                    /* "fn.ft.fm" -> "fn ft fm" */
+                    strcpy(filename, LSTR(rxf->name));
+                    if ((cp = strchr(filename, '.')) != NULL) *cp = ' ';
+                    if ((cp = strchr(cp+1, '.')) != NULL) *cp = ' ';
+                    Lcat(&tempstr, filename);
+                    Lcat(&tempstr, " ");
+                    Lcat(&tempstr, (context->rexx_prgname));
+                    Lcat(&tempstr, " ");
 #define IS_PSW(field) (LLEN(*(field)) == 8 && LSTR(*(field))[3] == 0x00)
-                if (IS_PSW((context->rexx_proc)[(context->rexx_rx_proc)].env->name))
-                    Lcat(&tempstr, "?");
-                else
-                    Lstrcat(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].env->name);
+                    if (IS_PSW((context->rexx_proc)[(context->rexx_rx_proc)].env->name))
+                        Lcat(&tempstr, "?");
+                    else
+                        Lstrcat(&tempstr, (context->rexx_proc)[(context->rexx_rx_proc)].env->name);
 #undef IS_PSW
-                response = 0;
-                break;
-            case 'V': /* Version - the PARSE VERSION string. */
-                Lcat(&tempstr, context->interpre_versionstr);
-                response = 0;
-                break;
-            default:
-               response = 'F'; /* Bad variable name */
-        }
-
-        if (response == 0) {
-            /* If the data is longer than the size of the caller */
-            /* provided data area, truncate the data we return to*/
-            /* fit in the area, and inform the caller by setting */
-            /* Return Code 4. Return the actual length in the    */
-            /* caller word pointed to by buffer_length.          */
-
-            actual_length = LLEN(tempstr); /* Actual data length */
-
-            /* Copy all of the data if it will fit.              */
-            if (*buffer_length >= actual_length) {
-                MEMCPY(buffer_value, LSTR(tempstr), actual_length);
-            } else {
-                /* Copy the part of the data that will fit.        */
-                MEMCPY(buffer_value, LSTR(tempstr), *buffer_length);
-                rc = 4; /* Tell caller value truncated */
+                    break;
+                case 'V': /* Version: PARSE VERSION string. */
+                    Lcat(&tempstr, context->interpre_versionstr);
+                    break;
+                default:
+                   execcomm_result = SHVBADV;
             }
+            if (execcomm_result == SHVCLEAN) {
+                copy_and_trunc(buffer_value, &tempstr, buffer_length, &execcomm_result);
+            }
+            break;                          /* case SHVPRIV */
+        default:
+            execcomm_result = SHVBADF;
+    } /* switch (operation) */
 
-            /* Return the actual data length to the caller.       */
-            *buffer_length = actual_length;
-        }
-    } else
-        rc = 5;       /* Invalid operation */
+    LFREESTR(tempstr);                  /* Release the LSTR */
+    LFREESTR(pool);                     /* Release the LSTR */
+    LFREESTR(name);                     /* Release the LSTR */
 
-    LFREESTR(tempstr);                   /* Release the LSTR */
-    LFREESTR(pool);                      /* Release the LSTR */
-    LFREESTR(name);                      /* Release the LSTR */
+    return execcomm_result;
+}
 
-    if (response == 'P') {
-        rc = 3;             /* Problem with the pool variable */
+/* Copy as much of the input LSTR value to the output buffer */
+/* as will fit, set the truncation flag if the buffer isn't  */
+/* big enough, and set the output length to the input length,*/
+/* even if it was truncated.                                 */
+static void
+copy_and_trunc(char *output_buffer, PLstr input, int *output_length, SHVRET *retcode) {
+
+    if (*output_length >= LLEN(*input)) {
+        MEMCPY(output_buffer, LSTR(*input), LLEN(*input));
+    } else {
+        MEMCPY(output_buffer, LSTR(*input), *output_length);
+        *retcode |= SHVTRUNC;
     }
-
-    if (response == 'F') {
-        rc = 2;       /* Variable name malformed or not found */
-    }
-    return rc;
+    *output_length = LLEN(*input);
 }
 
 /* Get the next available variable.
@@ -329,21 +350,23 @@ RXEXCM(int operation, char *varname, int *varname_length,
  * some of those actions happen in ASSEMBLE files where the macros aren't
  * available.
  */
-static int get_next(char *varname, int *varname_length, char *buffer_value, int *buffer_length) {
+static SHVRET get_next(char *varname, int *varname_length, char *buffer_value, int *buffer_length) {
     int i;
     RxExCommStackItem *next_item, *this_item;
     Context *context = (Context *) CMSGetPG();
 
-    /* If this is the first fetch-next request in a sequence, set everything up. */
     if (!context->rxexcomm_gndata) {
+        /* This is the first fetch-next request in a        */
+        /* sequence, so set everything up.                  */
         DBGMSG("RXEXCOMM: Obtaining GN_DATA");
-        gn_realloc_stack(0);    /* Allocate the stack struct. */
+        gn_realloc_stack(0);  /* Allocate the stack struct. */
         context->rxexcomm_gndata->stem_root = NULL;
-        context->rxexcomm_gndata->index = -1;        /* gn_push_scope() will increment it. */
+        context->rxexcomm_gndata->index = -1;
         gn_push_scope(context->rexx_proc[context->rexx_rx_proc].scope);
         DBGSCOPE(context->rexx_proc[context->rexx_rx_proc].scope);
     }
-    /* Loop until we find a variable we can return, or until we're done. */
+    /* Loop until we find a variable we can return, or      */
+    /* until we're done.                                    */
     while (context->rxexcomm_gndata->index >= 0) {
         DBGMSGT("RXEXCOMM: At loop-top, index=%d", context->rxexcomm_gndata->index);
         this_item = &(context->rxexcomm_gndata->stack[context->rxexcomm_gndata->index]);
@@ -373,7 +396,8 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
         }
         switch (this_item->type) {
             case RXEXCOMM_STACK_TYPE_SCOPE:
-                /* We're at the top of a scope, add its non-empty trees and enter the first one. */
+                /* We're at the top of a scope, add its     */
+                /* non-empty trees and enter the first one. */
                 DBGMSGT("RXEXCOMM: Pushing bintrees for scope %p", this_item->item.scope);
                 this_item->todo = 0;
                 for (i = VARTREES - 1; i >= 0; i--) {
@@ -387,7 +411,8 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                 }
                 continue;
             case RXEXCOMM_STACK_TYPE_BINTREE:
-                /* We're at the top of a bintree and it isn't fully processed, enter it. */
+                /* We're at the top of a bintree and it     */
+                /* isn't fully processed, enter it.         */
                 DBGMSGT("RXEXCOMM: Entering bintree %p", this_item->item.bintree);
                 this_item->todo = 0;
                 gn_realloc_stack(this_item->item.bintree->maxdepth);
@@ -395,7 +420,8 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                 continue;
             case RXEXCOMM_STACK_TYPE_STEMROOT:
                 if (!(this_item->flags & RXEXCOMM_STACK_STEM_ACTIVE)) {
-                    /* We're at the root binleaf of an unprocessed stem.  Enter its scope. */
+                    /* We're at the root binleaf of an      */
+                    /* unprocessed stem.  Enter its scope.  */
                     DBGMSGT("RXEXCOMM: Entering scope for stem and setting stem_root=%.*s",
                         LLEN(this_item->item.binleaf->key), LSTR(this_item->item.binleaf->key));
                     this_item->flags |= RXEXCOMM_STACK_STEM_ACTIVE;
@@ -403,7 +429,9 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                     DBGSCOPE(((Variable *) (this_item->item.binleaf->value))->stem);
                     gn_push_scope(((Variable *) (this_item->item.binleaf->value))->stem);
                 } else {
-                    /* We're at the root binleaf of a processed stem.  Clear the stem name pointer. */
+                    /* We're at the root binleaf of a       */
+                    /* processed stem.  Clear the stem name */
+                    /* pointer.                             */
                     DBGMSG("RXEXCOMM: Forgetting stem_root");
                     context->rxexcomm_gndata->stem_root = NULL;
                     this_item->flags |= RXEXCOMM_STACK_STEM_DONE;
@@ -412,7 +440,8 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                 continue;
             case RXEXCOMM_STACK_TYPE_BINLEAF:
                 if (this_item->todo & RXEXCOMM_STACK_TODO_LEFT) {
-                    /* There's an unprocessed left binleaf, enter it. */
+                    /* There's an unprocessed left binleaf, */
+                    /* enter it.                            */
                     DBGMSG("RXEXCOMM: Entering left binleaf");
                     DBGLEAF(this_item->item.binleaf);
                     this_item->todo &= (0xFF-RXEXCOMM_STACK_TODO_LEFT);
@@ -420,7 +449,8 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                     continue;
                 }
                 if (this_item->todo & RXEXCOMM_STACK_TODO_RIGHT) {
-                    /* There's an unprocessed right binleaf, enter it. */
+                    /* There's an unprocessed right binleaf, */
+                    /* enter it.                            */
                     DBGMSG("RXEXCOMM: Entering right binleaf of:");
                     DBGLEAF(this_item->item.binleaf);
                     this_item->todo &= (0xFF-RXEXCOMM_STACK_TODO_RIGHT);
@@ -428,13 +458,15 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                     continue;
                 }
                 if (this_item->todo & RXEXCOMM_STACK_TODO_STEM) {
-                    /* There's an unprocessed stem scope, add it. */
+                    /* There's an unprocessed stem scope,   */
+                    /* add it.                              */
                     this_item->todo &= (0xFF-RXEXCOMM_STACK_TODO_STEM);
                     gn_push_stem(this_item->item.binleaf);
                     continue;
                 }
                 if (this_item->todo & RXEXCOMM_STACK_TODO_VAR) {
-                    /* This binleaf is unprocessed, return it to the caller. */
+                    /* This binleaf is unprocessed, return  */
+                    /* it to the caller.                    */
                     this_item->todo &= (0xFF-RXEXCOMM_STACK_TODO_VAR);
                     DBGMSG("RXEXCOMM: Returning variable value");
                     return gn_get_var(this_item->item.binleaf, context->rxexcomm_gndata->stem_root,
@@ -443,25 +475,26 @@ static int get_next(char *varname, int *varname_length, char *buffer_value, int 
                 }
                 break;
             default:
-                /* This should be impossible. */
+                /* This should be impossible.               */
                 printf("Unknown RxExCommStackItem type value %d in item %d\n", this_item->type,
                     context->rxexcomm_gndata->index);
-                return 5; /* Invalid operation */
+                return SHVBADF; /* Invalid operation */
         }
     }
-    /* We scanned the whole variable set and found nothing more.  We're done. */
+    /* We scanned the whole variable set and found nothing  */
+    /* more.  We're done.                                   */
     DBGMSG("RXEXCOMM: No more variables");
     free(context->rxexcomm_gndata);
     context->rxexcomm_gndata = NULL;
-    return 6;  /* No more variables left. */
+    return SHVLVAR;
 }
 
-/* Retrieve a variable name and value for the EXECCOMM caller.   */
-/* Returns 4 if either name or value are truncated, 0 otherwise. */
-static int gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname,
+/* Retrieve a variable name and value for the EXECCOMM      */
+/* caller.                                                  */
+static SHVRET gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname,
                       int *varname_length, char *buffer_value, int *buffer_length) {
     int len;
-    int rc = 0;
+    SHVRET rc = SHVCLEAN;
     Lstr tempstr;
     Variable *var;
     int stem_root_len = 0;
@@ -480,7 +513,7 @@ static int gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname,
         stem_root_len = LLEN(*stem_root);
         if (stem_root_len > (*varname_length - 1)) {
             stem_root_len = *varname_length - 1;
-            rc = 4; /* Tell caller name truncated */
+            rc |= SHVTRUNC; /* Tell caller name truncated */
         }
         DBGMSGT("RXEXCOMM: stem_root_len = %d", stem_root_len);
         MEMCPY(varname, LSTR(*stem_root), stem_root_len);
@@ -489,23 +522,26 @@ static int gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname,
     len = LLEN(leaf->key);
     if ((len + stem_root_len) > (*varname_length - 1)) {
         len = (*varname_length - 1) - stem_root_len;
-        rc = 4; /* Tell caller name truncated */
+        rc |= SHVTRUNC;       /* Tell caller name truncated */
     }
     DBGMSGT("RXEXCOMM: len = %d", len);
-    MEMCPY(varname + stem_root_len, LSTR(leaf->key), len);  /* Copy as much as fits. */
-    *varname_length = stem_root_len + LLEN(leaf->key);  /* Tell caller how big it should be. */
+    /* Copy as much as fits.                                */
+    MEMCPY(varname + stem_root_len, LSTR(leaf->key), len);
+    /* Tell caller how big it should be.                    */
+    *varname_length = stem_root_len + LLEN(leaf->key);
     varname[stem_root_len + len] = '\0';
     DBGMSGT("RXEXCOMM: varname_length = %d", *varname_length);
     DBGMSGT("RXEXCOMM: name=\"%.*s\"", *varname_length, varname);
 
     var = (Variable *) (leaf->value);
     Lstrcpy(&tempstr, &(var->value));
-    L2STR(&tempstr);  /* Get value as a string for EXECCOMM. */
+    L2STR(&tempstr); /* Get value as a string for EXECCOMM. */
     if (LLEN(tempstr) > *buffer_length) {
-        rc = 4; /* Tell caller value truncated */
+        rc |= SHVTRUNC;      /* Tell caller value truncated */
     }
     len = (LLEN(tempstr) < *buffer_length) ? LLEN(tempstr) : *buffer_length;
-    MEMCPY(buffer_value, LSTR(tempstr), len);  /* Copy as much as fits. */
+    /* Copy as much as fits.                                */
+    MEMCPY(buffer_value, LSTR(tempstr), len);
     *buffer_length = LLEN(tempstr);
     DBGMSGT("RXEXCOMM: value=\"%.*s\"", *buffer_length, buffer_value);
     LFREESTR(tempstr);
@@ -514,7 +550,8 @@ static int gn_get_var(BinLeaf *leaf, Lstr *stem_root, char *varname,
     return rc;
 }
 
-/* Push the supplied BinLeaf onto the stack and mark it for processing. */
+/* Push the supplied BinLeaf onto the stack and mark it for */
+/* processing.                                              */
 static void gn_push_binleaf(BinLeaf *binleaf) {
     Context *context = (Context *) CMSGetPG();
     RxExCommStackItem *next_item;
@@ -537,7 +574,8 @@ static void gn_push_binleaf(BinLeaf *binleaf) {
     varname = &(binleaf->key);
     DBGMSGT("RXEXCOMM: len = %d, varname=\"%.*s\"", LLEN(*varname), LLEN(*varname), LSTR(*varname));
     if (LSTR(*varname)[LLEN(*varname) - 1] != '.') {
-        /* We don't output the default value of the stem tail, because VM/SP doesn't. */
+        /* We don't output the default value of the stem    */
+        /* tail, because VM/SP doesn't.                     */
         DBGMSG("RXEXCOMM: Setting TODO_VAR");
         next_item->todo |= RXEXCOMM_STACK_TODO_VAR;
     }
@@ -549,7 +587,8 @@ static void gn_push_binleaf(BinLeaf *binleaf) {
     DBGLEAF(binleaf);
 }
 
-/* Push the supplied BinTree onto the stack and mark it for processing. */
+/* Push the supplied BinTree onto the stack and mark it for */
+/* processing.                                              */
 static void gn_push_bintree(BinTree *bintree) {
     Context *context = (Context *) CMSGetPG();
     RxExCommStackItem *next_item;
@@ -563,7 +602,8 @@ static void gn_push_bintree(BinTree *bintree) {
     context->rxexcomm_gndata->index++;
 }
 
-/* Push the supplied Scope onto the stack and mark it for processing. */
+/* Push the supplied Scope onto the stack and mark it for   */
+/* processing.                                              */
 static void gn_push_scope(Scope scope) {
     Context *context = (Context *) CMSGetPG();
     RxExCommStackItem *next_item;
@@ -577,7 +617,8 @@ static void gn_push_scope(Scope scope) {
     context->rxexcomm_gndata->index++;
 }
 
-/* Push the supplied stem BinLeaf onto the stack and mark it for processing. */
+/* Push the supplied stem BinLeaf onto the stack and mark   */
+/* it for processing.                                       */
 static void gn_push_stem(BinLeaf *binleaf) {
     Context *context = (Context *) CMSGetPG();
     RxExCommStackItem *next_item;
@@ -593,8 +634,9 @@ static void gn_push_stem(BinLeaf *binleaf) {
     DBGLEAF(binleaf);
 }
 
-/* Reallocate the RxExCommGnData struct to ensure some free entries. */
-/* If min_free is 0, use RXEXCOMM_STACK_CHUNK instead. */
+/* Reallocate the RxExCommGnData struct to ensure some free */
+/* entries.  /* If min_free is 0, use RXEXCOMM_STACK_CHUNK  */
+/* instead.                                                 */
 static void gn_realloc_stack(int min_free) {
     int items;
     size_t size;

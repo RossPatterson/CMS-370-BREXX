@@ -1,5 +1,6 @@
 bREXX CMS Change LOG
 ====================
+I0132 - EXECCOMM does not set SHVNEWV in SHVRET when a variable doesn't already exist.
       - Unify all the copies of VERSIONSTR for ease of maintenance.
 I0110 - EXECCOMM doesn't support fetching "private information".
 I0130 - EXECCOMM returns wrong RCs.

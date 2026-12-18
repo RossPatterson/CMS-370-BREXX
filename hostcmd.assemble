@@ -325,9 +325,6 @@ EXCSET   DS    0H
          OI    FLAGEXCM,DBGNAME+DBGVAL  We have a name and a value.
          BAL   R11,FREEXDAT       Free the fetch-next struct.
 *
-         LA    R0,1               Set call
-         ST    R0,RXECALLT        Set call type
-*
          L     R14,SHVNAMA        Address of the variable name.
          MVC   VARNAME,0(R14)     Copy name for upcasing.
          L     R15,SHVNAML        Length of the variable name
@@ -350,23 +347,10 @@ EXCSET   DS    0H
          ST    R15,RXEBUFFL          variable length
          B     EXCCALL            Go call RXEXCM().
 *------------------------------------------------------------*
-* Processing for SHVPRIV                                     *
+* Processing for SHVPRIV and SHVFETCH                        *
 *------------------------------------------------------------*
 EXCPRIV  DS    0H
-         LA    R0,4               Private Data call
-         ST    R0,RXECALLT        Set call type
-*
-         B     EXCFET2            Join Fetch, already in progress.
-*------------------------------------------------------------*
-* Processing for SHVFETCH                                    *
-*------------------------------------------------------------*
 EXCFETCH DS    0H
-         SR    R0,R0              Fetch call
-         ST    R0,RXECALLT        Set call type
-*------------------------------------------------------------*
-* Processing for SHVFETCH and SHVPRIV (nearly identical).    *
-*------------------------------------------------------------*
-EXCFET2  DS    0H
          OI    FLAGEXCM,DBGOUT    Show results in debug.
          MVC   SHVVALL,SHVBUFL    Set buffer length as value length.
          BAL   R11,FREEXDAT       Free the fetch-next struct.
@@ -398,8 +382,6 @@ EXCFET2  DS    0H
 EXCDROPV DS    0H
          OI    FLAGEXCM,DBGNAME   We have a name.
          BAL   R11,FREEXDAT       Free the fetch-next struct.
-         LA    R0,2               Drop call
-         ST    R0,RXECALLT        Set call type
 *
          L     R14,SHVNAMA        Address of the variable name.
          MVC   VARNAME,0(R14)     Copy name for upcasing.
@@ -426,8 +408,6 @@ EXCNEXTV DS    0H
          OI    FLAGEXCM,DBGOUT    Show results in debug.
          MVC   SHVVALL,SHVBUFL    Set buffer length as value length.
          MVC   SHVNAML,SHVUSER    Set variable name buffer length.
-         LA    R0,3               Fetch Next call.
-         ST    R0,RXECALLT        Set call type.
 *
          MVC   RXENAMEA,SHVNAMA   Set variable name buffer address.
 *
@@ -480,41 +460,13 @@ CALLDBG1 DS    0H
          DC    AL4(1)                   complete.
 CALLDBG2 DS    0H
          MVI   SHVRET,0           No errors so far.
+         SR    R0,R0              Set
+         IC    R0,SHVCODE            operation
+         ST    R0,RXECALLT              type.
          LA    R1,RXEPLIST        Plist address
          L     R15,=V(RXEXCM)     Call RXEXCOMM C
          BALR  R14,R15              to perform operation
-         LTR   R15,R15            OK?
-         BZ    RXERET             Done if so
-*
-         C     R15,=F'2'          REXX name not found?
-         BNE   NOBADNM            No, skip
-*                                 Should we set SHVNEWV here?
-         CLI   SHVCODE,SHVSTORE   Is it?
-         BE    RXERET             We created the variable
-         OI    SHVRET,SHVBADN     Tell the caller
-         B     RXERET             Done
-NOBADNM  DS    0H
-*
-         C     R15,=F'4'          Truncated?
-         BNE   NOTRUNC            No, skip
-         OI    SHVRET,SHVTRUNC    Tell the caller
-         B     RXERET             Done
-NOTRUNC  DS    0H
-*
-         C     R15,=F'5'          Bad function?
-         BNE   NOBADF             No, skip.
-         MVI   SHVRET,SHVBADF     Yes, tell the caller.
-         B     RXERET             Done
-NOBADF   DS    0H
-*
-         C     R15,=F'6'          No more variables?
-         BNE   NOLASTV            No, skip
-         OI    SHVRET,SHVLVAR     Yes, tell the caller.
-         B     RXERET             Done
-NOLASTV  DS    0H
-*
-         LA    R15,100            Unknown error
-*        B     RXERET             Done
+         STC   R15,SHVRET         Set operation result.
 *------------------------------------------------------------*
 * Now restore the EXECCOMM runtime and return to the caller  *
 * of EXECCOMM.                                               *
